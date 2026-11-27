@@ -259,6 +259,8 @@ function capturarVideo(){
   const ctx = c.getContext('2d');
   ctx.translate(w,0); ctx.scale(-1,1);        // misma imagen que el espejo
   ctx.drawImage(v,0,0,w,h);
+  ctx.setTransform(1,0,0,1,0,0);
+  sellar(c);
   destello();
   enviar(c.toDataURL('image/jpeg', 0.8));
 }
@@ -272,11 +274,31 @@ $('fileIn').onchange = ev => {
     const c = $('canvas'), w = 640, h = Math.round(640 * img.height / img.width);
     c.width = w; c.height = h;
     c.getContext('2d').drawImage(img,0,0,w,h);
+    sellar(c);
     $('bFoto').classList.add('oculto');
     enviar(c.toDataURL('image/jpeg', 0.8));
   };
   img.src = URL.createObjectURL(f);
 };
+
+/* Datos impresos en la foto */
+function sellar(c){
+  const ctx = c.getContext('2d'), w = c.width, h = c.height;
+  const d = new Date(), p = n => String(n).padStart(2,'0');
+  const fecha = p(d.getDate()) + '/' + p(d.getMonth()+1) + '/' + d.getFullYear();
+  const hora = p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds());
+  const alto = Math.round(h * 0.13);
+  ctx.fillStyle = 'rgba(0,0,0,0.72)';
+  ctx.fillRect(0, h - alto, w, alto);
+  ctx.fillStyle = '#b3cc0a';
+  ctx.fillRect(0, h - alto, 8, alto);
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = '#ffffff';
+  ctx.font = 'bold ' + Math.round(alto * 0.36) + 'px Roboto, sans-serif';
+  ctx.fillText(actual.nombre + ' · ' + actual.tipo, 22, h - alto * 0.66);
+  ctx.font = Math.round(alto * 0.28) + 'px Roboto, sans-serif';
+  ctx.fillText(fecha + '  ' + hora + '  ·  Maran Packaging', 22, h - alto * 0.27);
+}
 
 function destello(){
   const f = $('flash');
