@@ -62,6 +62,13 @@
   .ok-ico{font-size:90px;line-height:1}
   #fileIn{display:none}
   .pie{text-align:center;color:var(--gris);font-size:13px;padding:10px 0 24px}
+  #lock{position:fixed;inset:0;background:var(--fondo);display:none;flex-direction:column;align-items:center;justify-content:center;gap:22px;z-index:20}
+  #lock.on{display:flex}
+  #lock img{height:110px}
+  #lock h2{margin:0;font-size:28px}
+  #lock input{font:inherit;font-size:34px;letter-spacing:10px;text-align:center;width:260px;padding:14px;border-radius:14px;border:3px solid var(--lima);background:#fff}
+  #lock button{padding:16px 50px;font-size:22px;font-weight:800;background:var(--negro);color:#fff}
+  #lockMsg{color:var(--rojo);font-size:18px;min-height:24px}
 </style>
 </head>
 <body>
@@ -92,10 +99,20 @@
 
 <canvas id="canvas" class="oculto"></canvas>
 
+<div id="lock">
+  <img id="lockLogo" alt="Maran">
+  <h2>Código de acceso</h2>
+  <input id="clave" type="password" inputmode="numeric" autocomplete="off" maxlength="12">
+  <button id="bClave">Entrar</button>
+  <div id="lockMsg"></div>
+</div>
+
 <script>
 const API = 'https://script.google.com/macros/s/AKfycbxRi07PFgwJX8SoJgMuQjLnKbhQTQ4szhivcp-L0rpxMtbLJ6KtJPW1Gyfy5o0tBFLT/exec';
 const EMPLEADOS = ['Ander','Raquel','Marta Vilda','Marta Soto','Noemí','Nino','Samuel'];
 let estado = {};
+let CLAVE = '';
+try { CLAVE = localStorage.getItem('clave_fichajes') || ''; } catch(e) {}
 let stream = null, actual = null, ocupado = false, timer = null;
 
 const $ = id => document.getElementById(id);
@@ -126,12 +143,51 @@ function pintar(){
       </div></div>`;
   }).join('');
 }
+/* ---------- Código de acceso ---------- */
+function api(datos){
+  return fetch(API, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
+    body: JSON.stringify(Object.assign({ clave: CLAVE }, datos)) }).then(r => r.json());
+}
+function errorClave(err){
+  if (err === 'CLAVE' || err === 'BLOQUEADO'){
+    try { localStorage.removeItem('clave_fichajes'); } catch(e) {}
+    CLAVE = '';
+    pedirClave(err === 'BLOQUEADO' ? 'Demasiados intentos. Espera 10 minutos.' : 'Código incorrecto');
+    return true;
+  }
+  return false;
+}
+function pedirClave(msg){
+  $('lockMsg').textContent = msg || '';
+  $('lock').classList.add('on');
+  $('clave').value = '';
+  setTimeout(() => $('clave').focus(), 100);
+}
+function entrar(){
+  const c = $('clave').value.trim();
+  if (!c) return;
+  $('lockMsg').textContent = 'Comprobando…';
+  CLAVE = c;
+  api({ accion:'estado' }).then(d => {
+    if (d.ok){
+      try { localStorage.setItem('clave_fichajes', c); } catch(e) {}
+      $('lock').classList.remove('on');
+      estado = d.estado || {}; pintar();
+    } else if (!errorClave(d.error)) { $('lockMsg').textContent = 'Error: ' + d.error; }
+  }).catch(() => { $('lockMsg').textContent = 'Sin conexión. Inténtalo de nuevo.'; });
+}
+$('lockLogo').src = document.querySelector('header img').src;
+$('bClave').onclick = entrar;
+$('clave').addEventListener('keydown', e => { if (e.key === 'Enter') entrar(); });
+
 function cargarEstado(){
-  fetch(API + '?api=estado').then(r => r.json())
-    .then(d => { if (d.ok){ estado = d.estado || {}; pintar(); } })
+  if (!CLAVE) return;
+  api({ accion:'estado' })
+    .then(d => { if (d.ok){ estado = d.estado || {}; pintar(); } else errorClave(d.error); })
     .catch(() => {});
 }
-pintar(); cargarEstado();
+pintar();
+if (CLAVE) cargarEstado(); else pedirClave();
 setInterval(() => { if (!ocupado) cargarEstado(); }, 5 * 60 * 1000);
 
 /* ---------- Flujo de fichaje ---------- */
@@ -233,11 +289,9 @@ function enviar(dataUrl){
   $('foto').src = dataUrl; $('foto').style.display = 'block';
   $('msg').textContent = 'Guardando fichaje…';
   $('bCancel').classList.add('oculto');
-  fetch(API, { method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'},
-    body: JSON.stringify({ nombre: actual.nombre, tipo: actual.tipo, foto: dataUrl }) })
-    .then(r => r.json())
+  api({ nombre: actual.nombre, tipo: actual.tipo, foto: dataUrl })
     .then(r => {
-      if (!r.ok) throw new Error(r.error || 'error');
+      if (!r.ok){ if (errorClave(r.error)) { cerrar(); return; } throw new Error(r.error || 'error'); }
       estado[r.nombre] = { tipo: r.tipo, hora: r.hora };
       pintar();
       $('marco').classList.add('oculto');
