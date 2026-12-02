@@ -111,6 +111,8 @@
 const API = 'https://script.google.com/macros/s/AKfycbxRi07PFgwJX8SoJgMuQjLnKbhQTQ4szhivcp-L0rpxMtbLJ6KtJPW1Gyfy5o0tBFLT/exec';
 const EMPLEADOS = ['Ander','Raquel','Marta Vilda','Marta Soto','Noemí','Nino','Samuel'];
 let estado = {};
+const CON_UBICACION = ['Samuel', 'Nino'];   // solo a ellos se les pide la ubicación
+let ubicP = null;
 let CLAVE = '';
 try { CLAVE = localStorage.getItem('clave_fichajes') || ''; } catch(e) {}
 let stream = null, actual = null, ocupado = false, timer = null;
@@ -195,6 +197,7 @@ function fichar(i, tipo){
   if (ocupado) return;
   ocupado = true;
   actual = { nombre: EMPLEADOS[i], tipo };
+  ubicP = CON_UBICACION.includes(actual.nombre) ? pedirUbicacion() : null;
   $('titulo').innerHTML = actual.nombre + `<span class="${tipo==='ENTRADA'?'tE':'tS'}">${tipo}</span>`;
   reset();
   $('cam').classList.add('on');
@@ -281,6 +284,17 @@ $('fileIn').onchange = ev => {
   img.src = URL.createObjectURL(f);
 };
 
+/* Ubicación (solo repartidores) */
+function pedirUbicacion(){
+  return new Promise(res => {
+    if (!navigator.geolocation) return res({ error: true });
+    navigator.geolocation.getCurrentPosition(
+      p => res({ lat: p.coords.latitude, lon: p.coords.longitude, prec: p.coords.accuracy }),
+      () => res({ error: true }),
+      { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  });
+}
+
 /* Datos impresos en la foto */
 function sellar(c){
   const ctx = c.getContext('2d'), w = c.width, h = c.height;
@@ -311,7 +325,8 @@ function enviar(dataUrl){
   $('foto').src = dataUrl; $('foto').style.display = 'block';
   $('msg').textContent = 'Guardando fichaje…';
   $('bCancel').classList.add('oculto');
-  api({ nombre: actual.nombre, tipo: actual.tipo, foto: dataUrl })
+  (ubicP || Promise.resolve(null))
+    .then(u => api({ nombre: actual.nombre, tipo: actual.tipo, foto: dataUrl, ubicacion: u }))
     .then(r => {
       if (!r.ok){ if (errorClave(r.error)) { cerrar(); return; } throw new Error(r.error || 'error'); }
       estado[r.nombre] = { tipo: r.tipo, hora: r.hora };
